@@ -1,58 +1,64 @@
-# TribeUp production deployment
+# TribeUp deployment on Vercel
 
-TribeUp is a full-stack application. Deploy the Vite/React client and the Express API as separate services, and use one managed PostgreSQL database.
+TribeUp can run on Vercel as one deployment: the Vite/React frontend is served as static files and the Express API runs as a Vercel Node.js function. PostgreSQL, Supabase Auth/realtime, Cloudinary uploads, and Resend remain managed external services.
 
-## 1. Frontend (Vercel)
+## 1. Import the repository
 
-- Import this GitHub repository into Vercel.
+- Import `govardhanpadamatikona/thetribeup` into Vercel.
+- Select the `feat/vercel-serverless` branch for this test deployment. Merge it into `main` only after the preview deployment has passed the checks below.
 - Framework preset: Vite.
 - Root directory: repository root.
 - Build command: `npm run build`.
 - Output directory: `dist/public`.
-- Add these Vercel environment variables for Production (and Preview if required):
-  - `VITE_SUPABASE_URL`: Supabase project URL.
-  - `VITE_SUPABASE_ANON_KEY`: Supabase publishable/anon key. Never use the service-role key in the browser.
-- The existing client currently calls API endpoints using same-origin paths such as `/api/auth/user`. The current SPA rewrite sends all paths to `/index.html`; it does not proxy API calls to an external server. Do not consider the application fully connected until the frontend API paths are routed to the deployed Express backend (for example through a same-origin Vercel rewrite) or the client is updated to use a configured API base URL.
+- Install command: `npm ci`.
 
-## 2. Backend (Render, Railway, Cloud Run, etc.)
+The `api/[...path].ts` function handles the Express API. The Vercel rewrite keeps non-API routes on the React single-page app.
 
-- Use the repository root as the service root.
-- Build command: `npm ci && npm run build`.
-- Start command: `npm run start`.
-- Use Node.js 20 (the repository's `.nvmrc` specifies 20.20.0).
-- Configure:
-  - `NODE_ENV=production`
-  - `PORT` (provided by the host)
-  - `DATABASE_URL`: PostgreSQL connection string.
-  - `SESSION_SECRET`: a random secret with at least 16 characters.
-  - `SUPABASE_URL`: Supabase project URL.
-  - `SUPABASE_SERVICE_ROLE_KEY`: server-only Supabase service-role key. Never add this to Vercel's `VITE_*` variables or commit it.
-  - `ALLOWED_ORIGINS`: comma-separated exact browser origins, e.g. `https://your-frontend.vercel.app,https://your-domain.example`.
-  - `APP_URL`: public frontend URL used in email links.
-- Optional integrations:
-  - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
-  - `RESEND_API_KEY`, `RESEND_FROM_EMAIL`
-  - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
-  - `ADMIN_USER_ID`
-- Use HTTPS for both services. Production authentication cookies are HttpOnly, Secure and cross-site (`SameSite=None`); browser privacy settings and domain configuration can still affect third-party cookies. A same-origin API proxy is preferable where possible.
-- Set the Razorpay webhook URL to `https://YOUR_BACKEND_HOST/api/payments/webhook` and configure the same webhook secret in the backend environment.
+## 2. Environment variables
 
-## 3. Database and migrations
+Add these in Vercel → Project → Settings → Environment Variables. Add secrets directly in Vercel; do not paste them into chat, the frontend, or GitHub.
 
-- Provision a persistent PostgreSQL database (Supabase Postgres is supported).
-- Verify `DATABASE_URL` is the correct database connection string and password. The checked-in `server.log` contains an earlier PostgreSQL authentication failure; that log does not prove the current credentials are still invalid.
-- Review the SQL migrations against the target database before applying them. Back up production data first.
-- The app's server-side database layer uses Drizzle/PostgreSQL. The browser Supabase client is separately used for Supabase Auth and realtime notifications.
-- Do not run schema push or migrations against production until the current database schema and migration history have been reconciled.
+Required:
+- `NODE_ENV=production`
+- `DATABASE_URL`: PostgreSQL connection string. For Supabase, use the connection pooler string recommended for serverless applications.
+- `SESSION_SECRET`: random secret with at least 16 characters.
+- `SUPABASE_URL`: Supabase project URL.
+- `SUPABASE_SERVICE_ROLE_KEY`: server-only Supabase service-role key. Never prefix it with `VITE_`.
+- `VITE_SUPABASE_URL`: same Supabase project URL, used by the browser client.
+- `VITE_SUPABASE_ANON_KEY`: Supabase publishable/anon key, safe for browser use.
+- `CRON_SECRET`: a separate random secret of at least 16 characters, used to protect the scheduled reminder endpoint.
 
-## 4. Persistent uploads and scheduled jobs
+Recommended for production features:
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: all three are required for persistent image uploads. Without them, Vercel returns a clear 503 for uploads rather than writing to temporary local storage.
+- `RESEND_API_KEY` and `RESEND_FROM_EMAIL`: email delivery.
+- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`: payments and webhook verification.
+- `ADMIN_USER_ID`: only if the existing admin configuration requires it.
+- `ALLOWED_ORIGINS`: comma-separated allowed browser origins if you later use cross-origin API access. Same-origin Vercel API calls are preferred.
 
-- Configure all three Cloudinary variables for durable image uploads. Without them, the server writes files to local disk, which is usually ephemeral on managed hosts.
-- The reminder scheduler uses in-process `node-cron`. Run the backend as an always-on service or move the reminder task to a managed scheduler/cron service. Sleeping/free web services cannot guarantee the daily reminder runs.
+Set variables for the Preview environment first. Add the same values to Production after the preview is verified. Never expose server secrets through `VITE_*` variables.
 
-## 5. Health checks and verification
+## 3. Database
 
-- Backend health endpoint: `GET /api/health` (expected JSON: `{ "ok": true }`).
-- Confirm frontend API requests reach the backend, not the Vercel SPA fallback.
-- Test signup/login/logout, page refresh while logged in, password reset, public club/event browsing, authenticated RSVP, image upload, notifications, and (in Razorpay test mode) order creation, payment verification and webhook delivery.
-- Test mobile, tablet and desktop layouts in a browser. CI checks TypeScript and production compilation; it does not test live external services or browser flows.
+- Confirm the database is reachable using the configured `DATABASE_URL`.
+- Use the provider's serverless/pooler connection string and check its connection limit.
+- Do not run `npm run db:push` against production until the existing schema and migration history have been reviewed and backed up.
+- This deployment intentionally does not run seed scripts or data reconciliation at function startup. Run any required one-time data preparation separately after reviewing the target database.
+
+## 4. Uploads and scheduled reminders
+
+- Configure all three Cloudinary variables before testing `POST /api/upload`. Vercel's local filesystem is temporary and must not be used for permanent user images.
+- The daily event reminder is scheduled for 09:00 India time (03:30 UTC) through Vercel Cron.
+- The cron endpoint is `GET /api/cron/event-reminders` and requires `Authorization: Bearer <CRON_SECRET>`. Vercel supplies this header from the project's `CRON_SECRET` environment variable.
+
+## 5. Verification checklist
+
+After the preview deployment:
+1. Open `/api/health`; expected response: `{"ok":true}`.
+2. Open the homepage and refresh nested routes such as `/explore` and `/event/<id>`.
+3. Test Supabase login, logout, refresh while logged in, and password reset.
+4. Test public club/event browsing, joining a club, RSVP, and notifications.
+5. Test image upload after Cloudinary is configured.
+6. Test Razorpay in test mode, including order creation, payment verification, and webhook delivery.
+7. Check Vercel Function Logs for API errors and confirm the scheduled cron invocation is listed in Vercel.
+
+The repository CI checks TypeScript and production compilation. They do not prove that external credentials, live database access, browser cookies, payments, uploads, or scheduled jobs work. Do not switch the production domain until these flows have been tested.

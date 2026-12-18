@@ -7,6 +7,7 @@ const EnvSchema = z.object({
   PORT: z.string().optional(),
   ADMIN_USER_ID: z.string().optional(),
   ALLOWED_ORIGINS: z.string().optional(),
+  CRON_SECRET: z.string().min(16).optional(),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
