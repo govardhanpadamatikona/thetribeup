@@ -28,14 +28,18 @@ export function issueToken(res: any, user: any): void {
   res.cookie(JWT_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
     maxAge: JWT_EXPIRY_SECONDS * 1000,
     path: "/",
   });
 }
 
 export function clearToken(res: any): void {
-  res.clearCookie(JWT_COOKIE, { path: "/" });
+  res.clearCookie(JWT_COOKIE, {
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  });
 }
 
 export const isAuthenticated: RequestHandler = (req, res, next) => {
