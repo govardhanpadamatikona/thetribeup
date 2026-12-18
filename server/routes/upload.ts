@@ -25,7 +25,7 @@ if (USE_CLOUDINARY) {
 }
 
 const uploadDir = path.resolve(process.cwd(), "uploads");
-if (!USE_CLOUDINARY) {
+if (!USE_CLOUDINARY && !process.env.VERCEL) {
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
@@ -45,7 +45,7 @@ const diskStorage = multer.diskStorage({
 });
 
 const upload = multer({
-  storage: USE_CLOUDINARY ? multer.memoryStorage() : diskStorage,
+  storage: (USE_CLOUDINARY || process.env.VERCEL) ? multer.memoryStorage() : diskStorage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
@@ -88,7 +88,12 @@ const uploadRateLimiter = rateLimit({
 });
 
 export function registerUploadRoutes(app: Express): void {
-  app.post("/api/upload", isAuthenticated, uploadRateLimiter, upload.single("file"), async (req, res) => {
+  app.post("/api/upload", isAuthenticated, uploadRateLimiter, (req, res, next) => {
+    if (process.env.VERCEL && !USE_CLOUDINARY) {
+      return res.status(503).json({ message: "Image uploads are not configured. Please configure Cloudinary." });
+    }
+    return upload.single("file")(req, res, next);
+  }, async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ message: "No file uploaded" });
     }
