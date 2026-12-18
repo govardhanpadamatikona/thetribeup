@@ -17,7 +17,10 @@ const isRemote =
 export const pool = new pg.Pool({
   connectionString: dbUrl,
   connectionTimeoutMillis: 5000,
-  max: 10,
+  // Each serverless instance should keep a small pool to avoid exhausting
+  // the managed PostgreSQL connection limit across concurrent instances.
+  max: process.env.VERCEL ? 2 : 10,
+  idleTimeoutMillis: 10000,
   ...(isRemote ? { ssl: { rejectUnauthorized: false } } : {}),
 });
 
